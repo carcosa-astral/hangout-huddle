@@ -1,17 +1,22 @@
-# Who Am I?
+# Hangout Hollow
 
-A party game for 2 or more players in the browser. Everyone gets a famous person "on their head".
+Party games in the browser, played by little low-poly avatars sitting around a campfire.
+
+## Who Am I?
+
+The first game. For 2 or more players. Everyone gets a famous person "on their head".
 You can see everyone else's person, but not your own. Take turns asking yes/no questions to work out who you are.
 
 ## How to play
 
 1. One person opens the page, types a name and clicks **Create Game**. They get a 4-letter code (and a share link).
 2. Everyone else opens the page, types their name and the code, and clicks **Join Game**.
-3. The host picks a deck (Mixed, Modern or Historical), an optional turn timer (1 to 3 minutes), and clicks **Start** (needs 2+ players).
-4. One player goes at a time. On your turn, ask yes/no questions out loud (in the room or on a call).
-5. When you think you know, type your guess. Right or wrong, the turn moves to the next player. No passing.
-6. Stuck? Click **Give Up** to see who you were. If the timer runs out, the turn moves on.
-7. The host clicks **New Round** to deal new people.
+3. In the lobby, change your look (head, skin, hair, hair color) with the arrow buttons. Everyone sees it around the fire.
+4. The host picks a deck (Mixed, Modern or Historical), an optional turn timer (1 to 3 minutes), and clicks **Start** (needs 2+ players).
+5. One player goes at a time. On your turn, ask yes/no questions out loud (in the room or on a call).
+6. When you think you know, type your guess. Right or wrong, the turn moves to the next player. No passing.
+7. Stuck? Click **Give Up** to see who you were. If the timer runs out, the turn moves on.
+8. The host clicks **New Round** to deal new people.
 
 Guesses ignore capitals and accents. A last name alone also counts (for example "Einstein").
 
@@ -21,6 +26,7 @@ If a player drops out on their turn, the host can click **Skip Player**.
 ## How it works
 
 - Single file: `index.html`. No build step, no server to run.
+- The campfire scene uses [Three.js](https://threejs.org/), drawn at 1/4 resolution for the chunky pixel look.
 - Players connect with [PeerJS](https://peerjs.com/) (WebRTC). The host's browser runs the game.
 - Photos come from the free Wikipedia API. Edit the `PEOPLE` list in `index.html` to add or remove names (use the exact Wikipedia article title).
 

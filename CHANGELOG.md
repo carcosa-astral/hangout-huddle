@@ -12,11 +12,15 @@ and this project uses [Semantic Versioning](https://semver.org/).
 - Give Up button that shows who you were.
 - Optional turn timer (1, 1.5, 2 or 3 minutes) set by the host.
 - Host-only Skip Player button for players who disconnect on their turn.
+- Low-poly, pixelated 3D campfire scene with players sitting around the fire.
+- Name tags over each player's head. During a game they show the famous person's photo (yours shows "?").
+- Avatar options in the lobby: 3 head shapes, 6 skin tones, 12 hairstyles and 8 hair colors.
 
 ### Changed
 
 - Only the current player can act. The Next Turn (pass) button is gone.
 - Buttons and labels use Title Case.
+- Renamed the project to Hangout Hollow. Who Am I? is now its first game.
 
 ## [0.1.0] - 2026-12-31
 

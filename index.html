@@ -3,11 +3,20 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Who Am I?</title>
+<title>Hangout Hollow</title>
 <script src="https://unpkg.com/peerjs@1.5.5/dist/peerjs.min.js"></script>
 <style>
-  body { font-family: system-ui, sans-serif; background: #1b1530; color: #f4f0ff; margin: 0; padding: 16px; text-align: center; }
-  h1 { font-size: 2.4rem; margin: 8px 0 20px; }
+  body { font-family: system-ui, sans-serif; background: #1b1530; color: #f4f0ff; margin: 0; padding: 0 16px 16px; text-align: center; }
+  #stage { position: relative; height: 45vh; min-height: 240px; margin: 0 -16px 12px; overflow: hidden; background: #0d0b1f; }
+  #scene { width: 100%; height: 100%; display: block; image-rendering: pixelated; }
+  #stage h1 { position: absolute; top: 0; width: 100%; margin: 10px 0; font-size: 2rem; text-shadow: 0 3px 0 #000; pointer-events: none; }
+  .tag { position: absolute; transform: translate(-50%, -100%); background: #000a; border: 2px solid #fff3; border-radius: 8px;
+         padding: 3px 6px; font-size: .8rem; white-space: nowrap; pointer-events: none; }
+  .tag.on { border-color: #ffcc33; color: #ffcc33; }
+  .tag img, .tag b { display: block; width: 36px; height: 46px; object-fit: cover; margin: 0 auto 2px; border-radius: 4px; background: #3b3060; font-size: 2rem; line-height: 46px; }
+  .row { display: flex; align-items: center; justify-content: center; gap: 6px; }
+  .row span { min-width: 150px; }
+  .swatch { display: inline-block; width: 1em; height: 1em; border-radius: 50%; vertical-align: middle; border: 2px solid #fff; }
   input, select, button { font-size: 1.1rem; padding: 10px 14px; border-radius: 10px; border: 0; margin: 4px; }
   button { background: #ffcc33; color: #1b1530; font-weight: 700; cursor: pointer; }
   button:disabled { opacity: .4; cursor: default; }
@@ -30,12 +39,29 @@
 </style>
 </head>
 <body>
-<h1>Who Am I?</h1>
+<div id="stage"><h1>Hangout Hollow</h1><canvas id="scene"></canvas><div id="tags"></div></div>
 <div id="app"></div>
 <p class="err" id="err"></p>
 
 <script>
-const PREFIX = 'whoami-stiffsocks-';
+const PREFIX = 'hangouthollow-';
+// Avatar options. Colors are used by the 3D scene too.
+const LOOKS = {
+  head: ['Round', 'Square', 'Long'],
+  skin: ['#ffdbb5', '#f1c27d', '#e0ac69', '#c68642', '#8d5524', '#5c3a1e'],
+  hair: ['Bald', 'Short', 'Buzz', 'Mohawk', 'Afro', 'Bob', 'Long', 'Ponytail', 'Bun', 'Space Buns', 'Pigtails', 'Braid'],
+  hairColor: ['#1a1a1a', '#4b2e1a', '#8b5a2b', '#d8b25a', '#b5482a', '#dddddd', '#7a4cc2', '#e05a9a'],
+};
+const LOOK_LABELS = { head: 'Head', skin: 'Skin', hair: 'Hair', hairColor: 'Hair Color' };
+// Looks come from other players, so force every value to a valid option number.
+const cleanLook = l => Object.fromEntries(Object.keys(LOOKS).map(k => [k, Math.abs(parseInt(l?.[k]) || 0) % LOOKS[k].length]));
+const myLook = cleanLook((() => { try { return JSON.parse(localStorage.hhLook); } catch {} })()
+  || Object.fromEntries(Object.keys(LOOKS).map(k => [k, Math.random() * LOOKS[k].length | 0])));
+function cycle(k, d) {
+  myLook[k] = (myLook[k] + d + LOOKS[k].length) % LOOKS[k].length;
+  localStorage.hhLook = JSON.stringify(myLook);
+  send('look', myLook);
+}
 // Wikipedia article titles. Edit freely; a title with no photo just shows the name.
 const PEOPLE = {
   modern: ['Taylor Swift','Beyoncé','Elon Musk','Barack Obama','Oprah Winfrey','Dwayne Johnson','Lady Gaga','Keanu Reeves',
@@ -80,38 +106,39 @@ const G = { phase: 'lobby', players: [], turn: 0, deck: 'mixed' };  // host only
 function home() {
   const code = new URLSearchParams(location.search).get('code') || '';
   $('#app').innerHTML = `
-    <div class="box"><input id="name" placeholder="Your Name" maxlength="20" value="${esc(localStorage.whoamiName)}"></div>
+    <div class="box"><input id="name" placeholder="Your Name" maxlength="20" value="${esc(localStorage.hhName)}"></div>
     <div class="box"><button onclick="create()">Create Game</button></div>
     <div class="box"><input id="code" placeholder="CODE" maxlength="4" size="6" value="${esc(code)}" style="text-transform:uppercase">
       <button onclick="join()">Join Game</button></div>`;
 }
-const myName = () => { const n = $('#name').value.trim().slice(0, 20); if (!n) err('Type your name first'); else localStorage.whoamiName = n; return n; };
+const myName = () => { const n = $('#name').value.trim().slice(0, 20); if (!n) err('Type your name first'); else localStorage.hhName = n; return n; };
 
 // ---------- Host ----------
 function create(name = myName()) {
   if (!name) return;
   const code = Array.from({ length: 4 }, () => 'ABCDEFGHJKLMNPQRSTUVWXYZ'[Math.random() * 24 | 0]).join('');
   peer = new Peer(PREFIX + code);
-  peer.on('open', () => { isHost = true; err(); G.code = code; G.players = [{ id: 'host', name, solved: false }]; push(); });
+  peer.on('open', () => { isHost = true; err(); G.code = code; G.players = [{ id: 'host', name, solved: false, look: { ...myLook } }]; push(); });
   peer.on('error', e => e.type === 'unavailable-id' ? (peer.destroy(), create(name)) : err('Connection problem: ' + e.type));
   peer.on('connection', conn => {
-    conn.on('data', m => m?.t === 'join' ? onJoin(conn, m.name) : act(conn.peer, m?.t, m?.text));
+    conn.on('data', m => m?.t === 'join' ? onJoin(conn, m.name, m.look) : act(conn.peer, m?.t, m?.text));
     conn.on('close', () => { if (G.phase === 'lobby') { G.players = G.players.filter(p => p.id !== conn.peer); push(); } });
   });
 }
 
-function onJoin(conn, raw) {
+function onJoin(conn, raw, look) {
   const name = String(raw || '').trim().slice(0, 20) || 'Player';
   const same = G.players.find(p => p.name.toLowerCase() === name.toLowerCase());
   if (same?.id === 'host') return conn.send({ t: 'error', msg: 'That name is taken' });
   conns[conn.peer] = conn;
-  if (same) same.id = conn.peer;                          // same name rejoining (e.g. after a refresh): keep their card
-  else G.players.push({ id: conn.peer, name, solved: G.phase === 'play' });  // mid-round joiners wait for next round
+  if (same) Object.assign(same, { id: conn.peer, look: cleanLook(look) });  // same name rejoining (e.g. after a refresh): keep their card
+  else G.players.push({ id: conn.peer, name, solved: G.phase === 'play', look: cleanLook(look) });  // mid-round joiners wait for next round
   push();
 }
 
 function act(id, t, text) {
   const me = G.players.find(p => p.id === id);
+  if (me && t === 'look') { me.look = cleanLook(text); return push(); }
   if (!me || G.phase !== 'play') return;
   if (t === 'round' && id === 'host') return start();
   const myTurn = G.players[G.turn] === me && !me.solved;  // only the current player can guess or give up
@@ -199,7 +226,7 @@ function join() {
   peer = new Peer();
   peer.on('open', () => {
     hostConn = peer.connect(PREFIX + code, { reliable: true });
-    hostConn.on('open', () => { err(); hostConn.send({ t: 'join', name }); });
+    hostConn.on('open', () => { err(); hostConn.send({ t: 'join', name, look: myLook }); });
     hostConn.on('data', m => m.t === 'state' ? render(m.v) : err(m.msg));
     hostConn.on('close', () => err('Lost connection to the host. Refresh and rejoin with the same name.'));
   });
@@ -212,6 +239,7 @@ const makeGuess = () => { const g = $('#guess').value.trim(); if (g) send('guess
 // ---------- Screens ----------
 function render(v) {
   view = v;
+  window.drawScene?.(v);
   if (v.phase === 'lobby') {
     const link = `${location.origin}${location.pathname}?code=${v.code}`;
     $('#app').innerHTML = `
@@ -225,7 +253,11 @@ function render(v) {
           .map(([s, l]) => `<option value="${s}" ${s === (v.limit || 0) ? 'selected' : ''}>${l}</option>`).join('')}</select></label><br>
         <button onclick="start()" ${v.players.length < 2 ? 'disabled' : ''}>Start</button>
         ${v.players.length < 2 ? '<p>Need at Least 2 Players</p>' : ''}`
-      : '<p>Waiting for the Host to Start...</p>'}</div>`;
+      : '<p>Waiting for the Host to Start...</p>'}</div>
+      <div class="box"><b>Your Look</b>${Object.keys(LOOKS).map(k => `<div class="row">
+        <button onclick="cycle('${k}', -1)">◀</button>
+        <span>${LOOK_LABELS[k]}: ${LOOKS[k][myLook[k]][0] === '#' ? `<i class="swatch" style="background:${LOOKS[k][myLook[k]]}"></i>` : LOOKS[k][myLook[k]]}</span>
+        <button onclick="cycle('${k}', 1)">▶</button></div>`).join('')}</div>`;
     return;
   }
   const cur = v.players[v.turn];
@@ -258,6 +290,138 @@ const tick = () => { const c = $('#clock'); if (c) c.textContent = '⏱ ' + Math
 setInterval(tick, 250);
 
 home();
+</script>
+
+<!-- 3D campfire scene. Drawn at 1/4 resolution and scaled up for the chunky low-poly look. -->
+<script type="module">
+import * as THREE from 'https://unpkg.com/three@0.188.0/build/three.module.js';
+const PX = 4;
+const canvas = $('#scene'), tags = $('#tags');
+const renderer = new THREE.WebGLRenderer({ canvas });
+const scene = new THREE.Scene(), cam = new THREE.PerspectiveCamera(45, 2, .1, 80);
+scene.background = new THREE.Color('#0d0b1f');
+scene.fog = new THREE.Fog('#0d0b1f', 10, 26);
+cam.position.set(0, 2.1, 4.6);
+cam.lookAt(0, 1.05, -.6);
+scene.add(new THREE.HemisphereLight('#7d8cff', '#2a1a10', 1.4));
+const glow = new THREE.PointLight('#ff8a33', 12, 0, 1);
+glow.position.y = 1;
+scene.add(glow);
+
+function add(geo, color, [x, y, z] = [0, 0, 0], parent = scene, basic = false) {
+  const m = new THREE.Mesh(geo, new (basic ? THREE.MeshBasicMaterial : THREE.MeshLambertMaterial)({ color, flatShading: true, side: THREE.DoubleSide }));
+  m.position.set(x, y, z);
+  parent.add(m);
+  return m;
+}
+
+// Ground, trees, stars
+add(new THREE.CircleGeometry(30, 10), '#2b4426').rotation.x = -Math.PI / 2;
+for (let i = 0; i < 18; i++) {
+  const a = i / 18 * Math.PI * 2 + Math.random() * .3, r = 8 + Math.random() * 6, k = .8 + Math.random() * .7;
+  add(new THREE.ConeGeometry(1.1 * k, 3 * k, 5), '#1d3a26', [Math.cos(a) * r, .6 + 1.5 * k, Math.sin(a) * r]);
+  add(new THREE.CylinderGeometry(.15, .2, .7, 5), '#4a3020', [Math.cos(a) * r, .35, Math.sin(a) * r]);
+}
+const sp = [];
+for (let i = 0; i < 250; i++) sp.push((Math.random() - .5) * 90, 3 + Math.random() * 12, -32 - Math.random() * 8);
+const sg = new THREE.BufferGeometry();
+sg.setAttribute('position', new THREE.Float32BufferAttribute(sp, 3));
+scene.add(new THREE.Points(sg, new THREE.PointsMaterial({ color: '#ffffff', size: 1, sizeAttenuation: false, fog: false })));
+
+// Campfire: stones, logs, flickering flames
+for (let i = 0; i < 9; i++) add(new THREE.DodecahedronGeometry(.13, 0), '#77777f', [Math.cos(i / 9 * 6.28) * .6, .06, Math.sin(i / 9 * 6.28) * .6]);
+for (let i = 0; i < 4; i++) { const l = add(new THREE.CylinderGeometry(.07, .07, .9, 5), '#5a3a22', [0, .1, 0]); l.rotation.set(0, i * Math.PI / 4, Math.PI / 2); }
+const flames = ['#ff4a1c', '#ff9a22', '#ffe14a'].map((c, i) => add(new THREE.ConeGeometry(.36 - i * .1, 1 - i * .25, 5), c, [0, .5 - i * .08, 0], scene, true));
+
+// One avatar: same seated body for everyone, with chosen head, skin and hair.
+const SHIRTS = ['#c0392b', '#2e86c1', '#27ae60', '#8e44ad', '#d68910', '#16a085', '#d35400', '#c2185b'];
+function avatar(look, shirt) {
+  const g = new THREE.Group(), skin = LOOKS.skin[look.skin], hc = LOOKS.hairColor[look.hairColor];
+  add(new THREE.CylinderGeometry(.26, .3, .42, 6), '#6b4a2e', [0, .21, 0], g);  // stump seat
+  add(new THREE.BoxGeometry(.5, .6, .3), shirt, [0, .75, 0], g);
+  for (const x of [-1, 1]) {
+    add(new THREE.BoxGeometry(.18, .15, .5), '#2c3550', [x * .13, .5, .2], g);
+    add(new THREE.BoxGeometry(.16, .5, .16), '#2c3550', [x * .13, .25, .42], g);
+    add(new THREE.BoxGeometry(.13, .5, .13), shirt, [x * .33, .75, .08], g).rotation.x = -.4;
+  }
+  const h = new THREE.Group();
+  h.position.y = 1.38;
+  g.add(h);
+  const head = add([new THREE.IcosahedronGeometry(.3, 1), new THREE.BoxGeometry(.5, .5, .5), new THREE.IcosahedronGeometry(.3, 1)][look.head], skin, [0, 0, 0], h);
+  if (look.head === 2) head.scale.set(.85, 1.3, .9);
+  for (const x of [-1, 1]) add(new THREE.BoxGeometry(.06, .08, .03), '#111', [x * .1, .03, [.29, .26, .27][look.head]], h);
+
+  const H = new THREE.Group();  // hair is built for the round head, then stretched to fit the others
+  h.add(H);
+  if (look.head === 1) H.scale.setScalar(1.15);
+  if (look.head === 2) H.scale.set(.88, 1.3, .93);
+  const part = (geo, pos, rot) => { const m = add(geo, hc, pos, H); if (rot) m.rotation.set(...rot); return m; };
+  const cap = () => part(new THREE.SphereGeometry(.33, 7, 3, 0, Math.PI * 2, 0, Math.PI * .45), [0, .03, -.02]);
+  const back = len => part(new THREE.CylinderGeometry(.34, .37, len, 7, 1, true, Math.PI * .3, Math.PI * 1.4), [0, .06 - len / 2, -.02]);
+  const ball = (r, pos) => part(new THREE.IcosahedronGeometry(r, 0), pos);
+  const tail = (x, y, z, len) => part(new THREE.ConeGeometry(.1, len, 5), [x, y, z], [Math.PI, 0, 0]);
+  ({
+    Short: cap,
+    Buzz: () => part(new THREE.SphereGeometry(.315, 7, 2, 0, Math.PI * 2, 0, Math.PI * .38), [0, .02, -.01]),
+    Mohawk: () => part(new THREE.BoxGeometry(.08, .22, .56), [0, .3, -.02]),
+    Afro: () => ball(.38, [0, .16, -.1]),
+    Bob: () => { cap(); back(.4); },
+    Long: () => { cap(); back(.85); },
+    Ponytail: () => { cap(); tail(0, -.12, -.38, .55); },
+    Bun: () => { cap(); ball(.15, [0, .3, -.22]); },
+    'Space Buns': () => { cap(); ball(.13, [-.22, .28, -.05]); ball(.13, [.22, .28, -.05]); },
+    Pigtails: () => { cap(); tail(-.36, -.12, -.06, .45); tail(.36, -.12, -.06, .45); },
+    Braid: () => { cap(); part(new THREE.BoxGeometry(.1, .7, .1), [0, -.35, -.34]); },
+  }[LOOKS.hair[look.hair]] || (() => {}))();
+  return g;
+}
+
+// Players sit in an arc on the far side of the fire, facing it, so the camera sees their faces.
+const people = new THREE.Group();
+scene.add(people);
+let key = '', seats = [];
+window.drawScene = v => {
+  const ps = v?.players || [];
+  const k = JSON.stringify(ps.map(p => [p.id, p.look]));
+  if (k !== key) {
+    key = k;
+    people.clear();  // shortcut: old meshes are not disposed, fine for a few dozen lobby changes; dispose if games run for hours
+    const n = ps.length, spread = Math.min(Math.PI * 1.05, n * .6), r = 2.1 + n * .12;
+    seats = ps.map((p, i) => {
+      const g = avatar(cleanLook(p.look), SHIRTS[i % SHIRTS.length]);
+      const a = -Math.PI / 2 + (n > 1 ? (i / (n - 1) - .5) * spread : 0);
+      g.position.set(Math.cos(a) * r, 0, Math.sin(a) * r);
+      g.lookAt(0, 0, 0);
+      people.add(g);
+      return g;
+    });
+  }
+  const play = v?.phase === 'play', done = play && ps.every(p => p.solved);
+  tags.innerHTML = ps.map((p, i) => `<div class="tag ${(play ? i === v.turn && !done : p.id === v.you) ? 'on' : ''}">
+    ${!play ? '' : p.img ? `<img src="${esc(p.img)}" alt="">` : p.id === v.you && !p.solved ? '<b>?</b>' : ''}
+    ${esc(p.name)}${p.id === v.you ? ' (You)' : ''}</div>`).join('');
+};
+drawScene(view);
+
+const v3 = new THREE.Vector3();
+renderer.setAnimationLoop(ms => {
+  const t = ms / 1000, w = canvas.clientWidth, h = canvas.clientHeight;
+  if (canvas.width !== Math.ceil(w / PX) || canvas.height !== Math.ceil(h / PX)) {
+    renderer.setSize(Math.ceil(w / PX), Math.ceil(h / PX), false);
+    cam.aspect = w / h;
+    cam.updateProjectionMatrix();
+  }
+  flames.forEach((f, i) => { f.scale.y = 1 + Math.sin(t * (7 + i * 3) + i) * .2; f.rotation.y = t * (i + 1); });
+  glow.intensity = 12 + Math.sin(t * 13) * 1.5 + Math.sin(t * 7.3) * 1.5;
+  seats.forEach((g, i) => {
+    const el = tags.children[i];
+    if (!el) return;
+    v3.set(g.position.x, 1.8, g.position.z).project(cam);
+    el.style.left = (v3.x + 1) * 50 + '%';
+    el.style.top = (1 - v3.y) * 50 + '%';
+  });
+  renderer.render(scene, cam);
+});
 </script>
 </body>
 </html>
