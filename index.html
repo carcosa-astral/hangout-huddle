@@ -1,0 +1,215 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Who Am I?</title>
+<script src="https://unpkg.com/peerjs@1.5.5/dist/peerjs.min.js"></script>
+<style>
+  body { font-family: system-ui, sans-serif; background: #1b1530; color: #f4f0ff; margin: 0; padding: 16px; text-align: center; }
+  h1 { font-size: 2.4rem; margin: 8px 0 20px; }
+  input, select, button { font-size: 1.1rem; padding: 10px 14px; border-radius: 10px; border: 0; margin: 4px; }
+  button { background: #ffcc33; color: #1b1530; font-weight: 700; cursor: pointer; }
+  button:disabled { opacity: .4; cursor: default; }
+  .box { max-width: 420px; margin: 0 auto 16px; background: #2a2148; padding: 16px; border-radius: 16px; }
+  .code { font-size: 3rem; letter-spacing: .3em; color: #ffcc33; font-weight: 800; }
+  .err { color: #ff7b7b; min-height: 1.4em; }
+  ul { list-style: none; padding: 0; font-size: 1.2rem; }
+  .grid { display: flex; flex-wrap: wrap; gap: 14px; justify-content: center; margin: 16px 0; }
+  .card { width: 170px; background: #2a2148; border-radius: 14px; padding: 8px; border: 3px solid transparent; }
+  .card.turn { border-color: #ffcc33; }
+  .card.solved { opacity: .6; }
+  .pic { width: 100%; aspect-ratio: 3/4; object-fit: cover; border-radius: 10px; background: #3b3060;
+         display: flex; align-items: center; justify-content: center; font-size: 4rem; }
+  .who { font-weight: 700; margin-top: 6px; font-size: 1.05rem; }
+  .player { opacity: .8; }
+  .status { font-size: 1.3rem; margin: 10px; }
+</style>
+</head>
+<body>
+<h1>Who Am I?</h1>
+<div id="app"></div>
+<p class="err" id="err"></p>
+
+<script>
+const PREFIX = 'whoami-stiffsocks-';
+// Wikipedia article titles. Edit freely; a title with no photo just shows the name.
+const PEOPLE = {
+  modern: ['Taylor Swift','Beyoncé','Elon Musk','Barack Obama','Oprah Winfrey','Dwayne Johnson','Lady Gaga','Keanu Reeves',
+    'Tom Hanks','Serena Williams','LeBron James','Lionel Messi','Cristiano Ronaldo','Rihanna','Kim Kardashian','Snoop Dogg',
+    'Dolly Parton','Morgan Freeman','Jennifer Lopez','Leonardo DiCaprio','Meryl Streep','Will Smith','Ariana Grande',
+    'Billie Eilish','Bad Bunny','Zendaya','Pedro Pascal','Gordon Ramsay','Martha Stewart','Jeff Bezos','Mark Zuckerberg',
+    'Bill Gates','Steve Jobs','Michael Jordan','Tom Brady','Simone Biles','Usain Bolt','Shakira','Ed Sheeran','Adele',
+    'Drake (musician)','Eminem','Danny DeVito','Jack Black','Nicolas Cage','Jeff Goldblum','Betty White','Bob Ross',
+    'Fred Rogers','Steve Irwin','David Attenborough','Stephen Hawking','Neil deGrasse Tyson','Bill Nye','Elizabeth II',
+    'Charles III','Diana, Princess of Wales','Pope Francis','Arnold Schwarzenegger','Sylvester Stallone','Jackie Chan',
+    'Elvis Presley','Michael Jackson','Prince (musician)','Freddie Mercury','David Bowie','Madonna','Whitney Houston',
+    'John Lennon','Paul McCartney','Ozzy Osbourne','Guy Fieri','"Weird Al" Yankovic','Steve Buscemi','Christopher Walken',
+    'Samuel L. Jackson','Ryan Reynolds','Hugh Jackman','Margot Robbie','Emma Watson','Daniel Radcliffe','Tom Cruise',
+    'Brad Pitt','Jennifer Aniston','Cher','Mr. T','Hulk Hogan','Tony Hawk','Gwen Stefani','Post Malone'],
+  historical: ['Albert Einstein','Abraham Lincoln','George Washington','Cleopatra','Napoleon','Julius Caesar','Leonardo da Vinci',
+    'William Shakespeare','Queen Victoria','Henry VIII','Joan of Arc','Isaac Newton','Charles Darwin','Marie Curie',
+    'Nikola Tesla','Thomas Edison','Benjamin Franklin','Mahatma Gandhi','Martin Luther King Jr.','Winston Churchill',
+    'Frida Kahlo','Vincent van Gogh','Pablo Picasso','Wolfgang Amadeus Mozart','Ludwig van Beethoven','Genghis Khan',
+    'Alexander the Great','Socrates','Confucius','Galileo Galilei','Christopher Columbus','Amelia Earhart','Harriet Tubman',
+    'Frederick Douglass','Rosa Parks','Theodore Roosevelt','Franklin D. Roosevelt','John F. Kennedy','Elizabeth I',
+    'Marie Antoinette','Catherine the Great','Florence Nightingale','Sigmund Freud','Ernest Hemingway','Mark Twain',
+    'Edgar Allan Poe','Jane Austen','Charles Dickens','Salvador Dalí','Andy Warhol','Neil Armstrong','Yuri Gagarin',
+    'Harry Houdini','Al Capone','Billy the Kid','Annie Oakley','Buffalo Bill','Sitting Bull','Ada Lovelace','Alan Turing',
+    'Grigori Rasputin','Vlad the Impaler','Tutankhamun','Nefertiti','Aristotle','Niccolò Machiavelli','Michelangelo',
+    'Johann Sebastian Bach','Babe Ruth','Muhammad Ali','Jesse Owens','Nelson Mandela','Mother Teresa','Anne Frank',
+    'Helen Keller','Thomas Jefferson','Alexander Hamilton','Charlie Chaplin','Marilyn Monroe','Audrey Hepburn','Walt Disney',
+    'Bruce Lee','Paul Revere','Davy Crockett','Edmund Hillary','Pocahontas','Mary, Queen of Scots','Karl Marx'],
+};
+PEOPLE.mixed = [...PEOPLE.modern, ...PEOPLE.historical];
+
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
+const label = t => t.replace(/ \(.*\)$/, '');
+const shuffle = a => { for (let i = a.length - 1; i > 0; i--) { const j = Math.random() * (i + 1) | 0; [a[i], a[j]] = [a[j], a[i]]; } return a; };
+const err = m => { $('#err').textContent = m || ''; };
+
+let peer, isHost = false, hostConn, view;
+const conns = {};                                         // host only: peerId -> connection
+const G = { phase: 'lobby', players: [], turn: 0, deck: 'mixed' };  // host only: the real game state
+
+// ---------- Home screen ----------
+function home() {
+  const code = new URLSearchParams(location.search).get('code') || '';
+  $('#app').innerHTML = `
+    <div class="box"><input id="name" placeholder="Your name" maxlength="20" value="${esc(localStorage.whoamiName)}"></div>
+    <div class="box"><button onclick="create()">Create game</button></div>
+    <div class="box"><input id="code" placeholder="CODE" maxlength="4" size="6" value="${esc(code)}" style="text-transform:uppercase">
+      <button onclick="join()">Join game</button></div>`;
+}
+const myName = () => { const n = $('#name').value.trim().slice(0, 20); if (!n) err('Type your name first'); else localStorage.whoamiName = n; return n; };
+
+// ---------- Host ----------
+function create(name = myName()) {
+  if (!name) return;
+  const code = Array.from({ length: 4 }, () => 'ABCDEFGHJKLMNPQRSTUVWXYZ'[Math.random() * 24 | 0]).join('');
+  peer = new Peer(PREFIX + code);
+  peer.on('open', () => { isHost = true; err(); G.code = code; G.players = [{ id: 'host', name, solved: false }]; push(); });
+  peer.on('error', e => e.type === 'unavailable-id' ? (peer.destroy(), create(name)) : err('Connection problem: ' + e.type));
+  peer.on('connection', conn => {
+    conn.on('data', m => m?.t === 'join' ? onJoin(conn, m.name) : act(conn.peer, m?.t));
+    conn.on('close', () => { if (G.phase === 'lobby') { G.players = G.players.filter(p => p.id !== conn.peer); push(); } });
+  });
+}
+
+function onJoin(conn, raw) {
+  const name = String(raw || '').trim().slice(0, 20) || 'Player';
+  const same = G.players.find(p => p.name.toLowerCase() === name.toLowerCase());
+  if (same?.id === 'host') return conn.send({ t: 'error', msg: 'That name is taken' });
+  conns[conn.peer] = conn;
+  if (same) same.id = conn.peer;                          // same name rejoining (e.g. after a refresh): keep their card
+  else G.players.push({ id: conn.peer, name, solved: G.phase === 'play' });  // mid-round joiners wait for next round
+  push();
+}
+
+function act(id, t) {
+  const me = G.players.find(p => p.id === id);
+  if (!me || G.phase !== 'play') return;
+  if (t === 'next' && (id === 'host' || G.players[G.turn]?.id === id)) advance();
+  if (t === 'reveal' && me.person) { me.solved = true; if (G.players[G.turn] === me) advance(); }
+  if (t === 'round' && id === 'host') return start();
+  push();
+}
+
+function advance() {
+  for (let i = 1; i <= G.players.length; i++) {
+    const n = (G.turn + i) % G.players.length;
+    if (!G.players[n].solved) { G.turn = n; return; }
+  }
+}
+
+async function start() {
+  if (G.players.length < 2) return;
+  G.deck = $('#deck')?.value || G.deck;
+  const picks = shuffle([...PEOPLE[G.deck]]).slice(0, G.players.length);
+  const imgs = await photos(picks);
+  G.players.forEach((p, i) => Object.assign(p, { person: label(picks[i]), img: imgs[i], solved: false }));
+  G.phase = 'play';
+  G.turn = Math.random() * G.players.length | 0;
+  push();
+}
+
+// One Wikipedia API call for all photos. Wikipedia allows this from any website (origin=*), no key needed.
+async function photos(titles) {
+  try {
+    const url = 'https://en.wikipedia.org/w/api.php?action=query&format=json&origin=*&redirects=1&prop=pageimages&pithumbsize=500&titles='
+      + encodeURIComponent(titles.join('|'));
+    const q = (await (await fetch(url)).json()).query;
+    const alias = t => [...(q.normalized || []), ...(q.redirects || [])].reduce((t, r) => r.from === t ? r.to : t, t);
+    const byTitle = Object.fromEntries(Object.values(q.pages).map(p => [p.title, p.thumbnail?.source]));
+    return titles.map(t => byTitle[alias(t)]);
+  } catch { return []; }                                  // no photos: game still works with names only
+}
+
+// Each player gets a copy of the state with their own person hidden, so nobody can peek at theirs.
+const viewFor = id => ({ ...G, you: id, isHost: id === 'host',
+  players: G.players.map(p => p.id === id && !p.solved ? { ...p, person: null, img: null } : p) });
+
+function push() {
+  for (const p of G.players) {
+    if (p.id === 'host') render(viewFor('host'));
+    else if (conns[p.id]?.open) conns[p.id].send({ t: 'state', v: viewFor(p.id) });
+  }
+}
+
+// ---------- Player ----------
+function join() {
+  const name = myName(), code = $('#code').value.trim().toUpperCase();
+  if (!name) return;
+  if (code.length !== 4) return err('Codes are 4 letters');
+  err('Joining...');
+  peer = new Peer();
+  peer.on('open', () => {
+    hostConn = peer.connect(PREFIX + code, { reliable: true });
+    hostConn.on('open', () => { err(); hostConn.send({ t: 'join', name }); });
+    hostConn.on('data', m => m.t === 'state' ? render(m.v) : err(m.msg));
+    hostConn.on('close', () => err('Lost connection to the host. Refresh and rejoin with the same name.'));
+  });
+  peer.on('error', e => err(e.type === 'peer-unavailable' ? 'No game with that code' : 'Connection problem: ' + e.type));
+}
+
+const send = t => isHost ? act('host', t) : hostConn.send({ t });
+
+// ---------- Screens ----------
+function render(v) {
+  view = v;
+  if (v.phase === 'lobby') {
+    const link = `${location.origin}${location.pathname}?code=${v.code}`;
+    $('#app').innerHTML = `
+      <div class="box">Game code<div class="code">${esc(v.code)}</div>
+        <small>Or share this link:<br><a style="color:#ffcc33" href="${esc(link)}">${esc(link)}</a></small></div>
+      <div class="box"><b>Players (${v.players.length})</b><ul>${v.players.map(p => `<li>${esc(p.name)}</li>`).join('')}</ul>
+      ${v.isHost ? `
+        <select id="deck">${['mixed', 'modern', 'historical'].map(d => `<option ${d === v.deck ? 'selected' : ''}>${d}</option>`).join('')}</select>
+        <button onclick="start()" ${v.players.length < 2 ? 'disabled' : ''}>Start</button>
+        ${v.players.length < 2 ? '<p>Need at least 2 players.</p>' : ''}`
+      : '<p>Waiting for the host to start...</p>'}</div>`;
+    return;
+  }
+  const me = v.players.find(p => p.id === v.you);
+  const cur = v.players[v.turn];
+  const done = v.players.every(p => p.solved);
+  $('#app').innerHTML = `
+    <div class="status">${done ? 'Everyone figured it out! 🎉'
+      : cur.id === v.you ? '<b>Your turn!</b> Ask a yes/no question about who you are.'
+      : `<b>${esc(cur.name)}</b> is asking a question.`}</div>
+    <div class="grid">${v.players.map((p, i) => `
+      <div class="card ${i === v.turn && !done ? 'turn' : ''} ${p.solved ? 'solved' : ''}">
+        ${p.img ? `<img class="pic" src="${esc(p.img)}" alt="">` : `<div class="pic">${p.person ? '👤' : '❓'}</div>`}
+        <div class="who">${p.person ? esc(p.person) : p.id === v.you ? 'Who are you?' : 'Joins next round'}</div>
+        <div class="player">${esc(p.name)}${p.id === v.you ? ' (you)' : ''}${p.solved && p.person ? ' ✅' : ''}</div>
+      </div>`).join('')}</div>
+    ${cur.id === v.you || v.isHost ? `<button onclick="send('next')" ${done ? 'disabled' : ''}>Next turn</button>` : ''}
+    ${me && !me.solved ? `<button onclick="if(confirm('Reveal who you are?')) send('reveal')">I got it! / Reveal me</button>` : ''}
+    ${v.isHost ? `<button onclick="send('round')">New round</button>` : ''}`;
+}
+
+home();
+</script>
+</body>
+</html>
