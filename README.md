@@ -5,14 +5,18 @@ You can see everyone else's person, but not your own. Take turns asking yes/no q
 
 ## How to play
 
-1. One person opens the page, types a name and clicks **Create game**. They get a 4-letter code (and a share link).
-2. Everyone else opens the page, types their name and the code, and clicks **Join game**.
-3. The host picks a deck (mixed, modern or historical) and clicks **Start** (needs 2+ players).
-4. On your turn, ask a yes/no question out loud (in the room or on a call). Click **Next turn** when done.
-5. When you guess right (or give up), click **I got it! / Reveal me**.
-6. The host clicks **New round** to deal new people.
+1. One person opens the page, types a name and clicks **Create Game**. They get a 4-letter code (and a share link).
+2. Everyone else opens the page, types their name and the code, and clicks **Join Game**.
+3. The host picks a deck (Mixed, Modern or Historical), an optional turn timer (1 to 3 minutes), and clicks **Start** (needs 2+ players).
+4. One player goes at a time. On your turn, ask yes/no questions out loud (in the room or on a call).
+5. When you think you know, type your guess. Right or wrong, the turn moves to the next player. No passing.
+6. Stuck? Click **Give Up** to see who you were. If the timer runs out, the turn moves on.
+7. The host clicks **New Round** to deal new people.
+
+Guesses ignore capitals and accents. A last name alone also counts (for example "Einstein").
 
 If someone's page refreshes, they can rejoin with the same code and the same name and keep their card.
+If a player drops out on their turn, the host can click **Skip Player**.
 
 ## How it works
 

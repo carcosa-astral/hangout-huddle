@@ -24,6 +24,9 @@
   .who { font-weight: 700; margin-top: 6px; font-size: 1.05rem; }
   .player { opacity: .8; }
   .status { font-size: 1.3rem; margin: 10px; }
+  .clock { font-size: 2rem; color: #ffcc33; font-weight: 800; }
+  .log { font-size: 1.1rem; opacity: .85; margin-bottom: 8px; }
+  label { display: inline-block; margin: 4px; }
 </style>
 </head>
 <body>
@@ -77,10 +80,10 @@ const G = { phase: 'lobby', players: [], turn: 0, deck: 'mixed' };  // host only
 function home() {
   const code = new URLSearchParams(location.search).get('code') || '';
   $('#app').innerHTML = `
-    <div class="box"><input id="name" placeholder="Your name" maxlength="20" value="${esc(localStorage.whoamiName)}"></div>
-    <div class="box"><button onclick="create()">Create game</button></div>
+    <div class="box"><input id="name" placeholder="Your Name" maxlength="20" value="${esc(localStorage.whoamiName)}"></div>
+    <div class="box"><button onclick="create()">Create Game</button></div>
     <div class="box"><input id="code" placeholder="CODE" maxlength="4" size="6" value="${esc(code)}" style="text-transform:uppercase">
-      <button onclick="join()">Join game</button></div>`;
+      <button onclick="join()">Join Game</button></div>`;
 }
 const myName = () => { const n = $('#name').value.trim().slice(0, 20); if (!n) err('Type your name first'); else localStorage.whoamiName = n; return n; };
 
@@ -92,7 +95,7 @@ function create(name = myName()) {
   peer.on('open', () => { isHost = true; err(); G.code = code; G.players = [{ id: 'host', name, solved: false }]; push(); });
   peer.on('error', e => e.type === 'unavailable-id' ? (peer.destroy(), create(name)) : err('Connection problem: ' + e.type));
   peer.on('connection', conn => {
-    conn.on('data', m => m?.t === 'join' ? onJoin(conn, m.name) : act(conn.peer, m?.t));
+    conn.on('data', m => m?.t === 'join' ? onJoin(conn, m.name) : act(conn.peer, m?.t, m?.text));
     conn.on('close', () => { if (G.phase === 'lobby') { G.players = G.players.filter(p => p.id !== conn.peer); push(); } });
   });
 }
@@ -107,30 +110,59 @@ function onJoin(conn, raw) {
   push();
 }
 
-function act(id, t) {
+function act(id, t, text) {
   const me = G.players.find(p => p.id === id);
   if (!me || G.phase !== 'play') return;
-  if (t === 'next' && (id === 'host' || G.players[G.turn]?.id === id)) advance();
-  if (t === 'reveal' && me.person) { me.solved = true; if (G.players[G.turn] === me) advance(); }
   if (t === 'round' && id === 'host') return start();
+  const myTurn = G.players[G.turn] === me && !me.solved;  // only the current player can guess or give up
+  if (t === 'guess' && myTurn) {
+    const guess = String(text || '').trim().slice(0, 60);
+    if (!guess) return;
+    me.solved = isRight(guess, me.person);
+    G.log = `${me.name} guessed "${guess}": ${me.solved ? 'Correct! 🎉' : 'Wrong!'}`;
+    advance();
+  }
+  if (t === 'giveup' && myTurn) { me.solved = me.gaveUp = true; G.log = `${me.name} gave up. They were ${me.person}.`; advance(); }
+  // Host-only escape hatch so a disconnected player can't freeze the game.
+  if (t === 'skip' && id === 'host') { G.log = `Host skipped ${G.players[G.turn].name}.`; advance(); }
   push();
+}
+
+const norm = s => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/\b(jr|sr)\b/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
+// Right if it matches the full name, the part before a comma ("Diana"), or the last name if 4+ letters ("Einstein").
+function isRight(guess, person) {
+  const g = norm(guess), n = norm(person), last = n.split(' ').pop();
+  const lastOk = last.length >= 4 && !person.includes(',') && !/ the /i.test(person);  // "Great", "Wales" are not names
+  return g === n || g === norm(person.split(',')[0]) || (lastOk && g === last);
 }
 
 function advance() {
   for (let i = 1; i <= G.players.length; i++) {
     const n = (G.turn + i) % G.players.length;
-    if (!G.players[n].solved) { G.turn = n; return; }
+    if (!G.players[n].solved) { G.turn = n; break; }
   }
+  resetTimer();
+}
+
+let timer;
+function resetTimer() {
+  clearTimeout(timer);
+  const on = G.limit && !G.players.every(p => p.solved);
+  G.deadline = on ? Date.now() + G.limit * 1000 : 0;
+  if (on) timer = setTimeout(() => { G.log = `${G.players[G.turn].name} ran out of time.`; advance(); push(); }, G.limit * 1000);
 }
 
 async function start() {
   if (G.players.length < 2) return;
   G.deck = $('#deck')?.value || G.deck;
+  G.limit = +($('#limit')?.value ?? G.limit ?? 0);
   const picks = shuffle([...PEOPLE[G.deck]]).slice(0, G.players.length);
   const imgs = await photos(picks);
-  G.players.forEach((p, i) => Object.assign(p, { person: label(picks[i]), img: imgs[i], solved: false }));
+  G.players.forEach((p, i) => Object.assign(p, { person: label(picks[i]), img: imgs[i], solved: false, gaveUp: false }));
   G.phase = 'play';
+  G.log = '';
   G.turn = Math.random() * G.players.length | 0;
+  resetTimer();
   push();
 }
 
@@ -147,7 +179,8 @@ async function photos(titles) {
 }
 
 // Each player gets a copy of the state with their own person hidden, so nobody can peek at theirs.
-const viewFor = id => ({ ...G, you: id, isHost: id === 'host',
+// "left" is time remaining, not a clock time, so devices with wrong clocks still count down correctly.
+const viewFor = id => ({ ...G, you: id, isHost: id === 'host', left: G.deadline ? G.deadline - Date.now() : 0,
   players: G.players.map(p => p.id === id && !p.solved ? { ...p, person: null, img: null } : p) });
 
 function push() {
@@ -173,7 +206,8 @@ function join() {
   peer.on('error', e => err(e.type === 'peer-unavailable' ? 'No game with that code' : 'Connection problem: ' + e.type));
 }
 
-const send = t => isHost ? act('host', t) : hostConn.send({ t });
+const send = (t, text) => isHost ? act('host', t, text) : hostConn.send({ t, text });
+const makeGuess = () => { const g = $('#guess').value.trim(); if (g) send('guess', g); };
 
 // ---------- Screens ----------
 function render(v) {
@@ -181,33 +215,47 @@ function render(v) {
   if (v.phase === 'lobby') {
     const link = `${location.origin}${location.pathname}?code=${v.code}`;
     $('#app').innerHTML = `
-      <div class="box">Game code<div class="code">${esc(v.code)}</div>
-        <small>Or share this link:<br><a style="color:#ffcc33" href="${esc(link)}">${esc(link)}</a></small></div>
+      <div class="box">Game Code<div class="code">${esc(v.code)}</div>
+        <small>Or Share This Link:<br><a style="color:#ffcc33" href="${esc(link)}">${esc(link)}</a></small></div>
       <div class="box"><b>Players (${v.players.length})</b><ul>${v.players.map(p => `<li>${esc(p.name)}</li>`).join('')}</ul>
       ${v.isHost ? `
-        <select id="deck">${['mixed', 'modern', 'historical'].map(d => `<option ${d === v.deck ? 'selected' : ''}>${d}</option>`).join('')}</select>
+        <label>Deck <select id="deck">${[['mixed', 'Mixed'], ['modern', 'Modern'], ['historical', 'Historical']]
+          .map(([d, l]) => `<option value="${d}" ${d === v.deck ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
+        <label>Turn Timer <select id="limit">${[[0, 'Off'], [60, '1 Min'], [90, '90 Sec'], [120, '2 Min'], [180, '3 Min']]
+          .map(([s, l]) => `<option value="${s}" ${s === (v.limit || 0) ? 'selected' : ''}>${l}</option>`).join('')}</select></label><br>
         <button onclick="start()" ${v.players.length < 2 ? 'disabled' : ''}>Start</button>
-        ${v.players.length < 2 ? '<p>Need at least 2 players.</p>' : ''}`
-      : '<p>Waiting for the host to start...</p>'}</div>`;
+        ${v.players.length < 2 ? '<p>Need at Least 2 Players</p>' : ''}`
+      : '<p>Waiting for the Host to Start...</p>'}</div>`;
     return;
   }
-  const me = v.players.find(p => p.id === v.you);
   const cur = v.players[v.turn];
   const done = v.players.every(p => p.solved);
+  const mine = cur.id === v.you && !done;
+  endAt = v.left > 0 ? Date.now() + v.left : 0;
   $('#app').innerHTML = `
-    <div class="status">${done ? 'Everyone figured it out! 🎉'
-      : cur.id === v.you ? '<b>Your turn!</b> Ask a yes/no question about who you are.'
-      : `<b>${esc(cur.name)}</b> is asking a question.`}</div>
+    <div class="status">${done ? 'Everyone Is Done! 🎉'
+      : mine ? '<b>Your Turn!</b><br>Ask Yes/No Questions Out Loud. Type Your Guess When You Know.'
+      : `<b>${esc(cur.name)}'s Turn</b>`}
+      ${endAt ? '<div class="clock" id="clock"></div>' : ''}</div>
+    ${v.log ? `<div class="log">${esc(v.log)}</div>` : ''}
+    ${mine ? `<form onsubmit="makeGuess(); return false">
+      <input id="guess" placeholder="Who Am I?" maxlength="60" autocomplete="off">
+      <button>Guess</button>
+      <button type="button" onclick="if(confirm('Give up and see who you are?')) send('giveup')">Give Up</button></form>` : ''}
     <div class="grid">${v.players.map((p, i) => `
       <div class="card ${i === v.turn && !done ? 'turn' : ''} ${p.solved ? 'solved' : ''}">
         ${p.img ? `<img class="pic" src="${esc(p.img)}" alt="">` : `<div class="pic">${p.person ? '👤' : '❓'}</div>`}
-        <div class="who">${p.person ? esc(p.person) : p.id === v.you ? 'Who are you?' : 'Joins next round'}</div>
-        <div class="player">${esc(p.name)}${p.id === v.you ? ' (you)' : ''}${p.solved && p.person ? ' ✅' : ''}</div>
+        <div class="who">${p.person ? esc(p.person) : p.id === v.you ? 'Who Are You?' : 'Joins Next Round'}</div>
+        <div class="player">${esc(p.name)}${p.id === v.you ? ' (You)' : ''}${p.solved && p.person ? (p.gaveUp ? ' 🏳️' : ' ✅') : ''}</div>
       </div>`).join('')}</div>
-    ${cur.id === v.you || v.isHost ? `<button onclick="send('next')" ${done ? 'disabled' : ''}>Next turn</button>` : ''}
-    ${me && !me.solved ? `<button onclick="if(confirm('Reveal who you are?')) send('reveal')">I got it! / Reveal me</button>` : ''}
-    ${v.isHost ? `<button onclick="send('round')">New round</button>` : ''}`;
+    ${v.isHost && !done && cur.id !== 'host' ? `<button onclick="if(confirm('Skip this player? Only use this if they disconnected.')) send('skip')">Skip Player</button>` : ''}
+    ${v.isHost ? `<button onclick="send('round')">New Round</button>` : ''}`;
+  tick();
 }
+
+let endAt = 0;
+const tick = () => { const c = $('#clock'); if (c) c.textContent = '⏱ ' + Math.max(0, Math.ceil((endAt - Date.now()) / 1000)) + 's'; };
+setInterval(tick, 250);
 
 home();
 </script>
