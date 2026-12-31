@@ -448,22 +448,30 @@ function avatar(look, shirt, tex) {
 }
 
 // Card texture: the photo, or the name if Wikipedia has no photo, or "?" for your own card.
-function card(p) {
+// Not clear = the photo is shrunk to a few big blocks, so nobody can tell who it is.
+function card(p, clear) {
   const c = document.createElement('canvas'), x = c.getContext('2d'), tex = new THREE.CanvasTexture(c);
   c.width = 120; c.height = 160;
   tex.colorSpace = THREE.SRGBColorSpace;
   x.fillStyle = '#f4f0e6'; x.fillRect(0, 0, 120, 160);
   x.fillStyle = '#1b1530'; x.textAlign = 'center'; x.textBaseline = 'middle';
-  if (!p.person) { x.font = 'bold 100px sans-serif'; x.fillText('?', 60, 84); return tex; }
+  if (!p.person || (!clear && !p.img)) { x.font = 'bold 100px sans-serif'; x.fillText('?', 60, 84); return tex; }
   x.font = 'bold 20px sans-serif';
   const words = p.person.split(' ');
-  words.forEach((w, i) => x.fillText(w, 60, 80 + (i - (words.length - 1) / 2) * 24));
+  if (clear) words.forEach((w, i) => x.fillText(w, 60, 80 + (i - (words.length - 1) / 2) * 24));
   if (p.img) {
     const im = new Image();
     im.crossOrigin = 'anonymous';  // Wikipedia's image server allows this, so the photo can be drawn into a 3D texture
     im.onload = () => {
       const k = Math.max(112 / im.width, 152 / im.height);
       x.drawImage(im, 60 - im.width * k / 2, 80 - im.height * k / 2, im.width * k, im.height * k);
+      if (!clear) {
+        const t = document.createElement('canvas');
+        t.width = 4; t.height = 5;
+        t.getContext('2d').drawImage(c, 0, 0, 4, 5);
+        x.imageSmoothingEnabled = false;
+        x.drawImage(t, 0, 0, 120, 160);
+      }
       x.strokeStyle = '#f4f0e6'; x.lineWidth = 8; x.strokeRect(0, 0, 120, 160);
       tex.needsUpdate = true;
     };
@@ -480,7 +488,7 @@ window.drawScene = v => {
   V = v;
   const ps = v?.players || [], play = v?.phase === 'play';
   const me = Math.max(0, ps.findIndex(p => p.id === v?.you));
-  const k = JSON.stringify([play, me, ps.map(p => [p.id, p.look, p.person, p.img])]);
+  const k = JSON.stringify([play, me, v?.turn, ps.map(p => [p.id, p.look, p.person, p.img, p.solved])]);
   if (k !== key) {
     key = k;
     people.clear();  // shortcut: old meshes are not disposed, fine for an evening of rounds; dispose if games run for days
@@ -490,18 +498,21 @@ window.drawScene = v => {
       const a = play ? Math.PI / 2 + (i - me) / n * Math.PI * 2
         : -Math.PI / 2 + (n > 1 ? (i / (n - 1) - .5) * Math.min(Math.PI * 1.05, n * .6) : 0);
       const hasCard = play && (p.person || (p.id === v.you && !p.solved));  // mid-round joiners get no card yet
-      const g = avatar(cleanLook(p.look), SHIRTS[i % SHIRTS.length], hasCard ? card(p) : null);
+      // Clear only for the player being asked about (to the others) or once someone has guessed or given up.
+      const clear = p.solved || (i === v.turn && p.id !== v.you);
+      const g = avatar(cleanLook(p.look), SHIRTS[i % SHIRTS.length], hasCard ? card(p, clear) : null);
       g.position.set(Math.cos(a) * R, 0, Math.sin(a) * R);
       g.lookAt(0, 0, 0);
       people.add(g);
       return g;
     });
   }
-  const sk = play ? v.turn + key : '';
+  const sk = play ? key : '';
   if (sk !== shotKey) { shotKey = sk; shotAt = performance.now() / 1000; }  // new turn or round: start zoomed out
   const done = play && ps.every(p => p.solved);
   tags.innerHTML = ps.map((p, i) => `<div class="tag ${(play ? i === v.turn && !done : p.id === v.you) ? 'on' : ''}">
-    ${play && p.person ? `<div class="bubble">${esc(p.person)}</div>` : ''}${esc(p.name)}${p.id === v.you ? ' (You)' : ''}</div>`).join('');
+    ${play && p.person && i === v.turn && !p.solved && p.id !== v.you ? `<div class="bubble">${esc(p.person)}</div>` : ''}
+    ${esc(p.name)}${p.id === v.you ? ' (You)' : ''}${play && p.person && p.solved ? (p.gaveUp ? ' 🏳️' : ' ✅') : ''}</div>`).join('');
 };
 drawScene(view);
 

@@ -16,7 +16,9 @@ and this project uses [Semantic Versioning](https://semver.org/).
 - Name tags over each player's head.
 - Game screen is the full campfire scene. Everyone wears a headband with their famous person's photo card (yours shows "?").
 - Camera starts each turn zoomed out, then zooms in on the current player's face and card. The current player gets a first-person view of the others.
-- Name bubble above each card, so you can answer even if you know the name but not the face.
+- Name bubble above the current player's card, shown only to the players answering, so you can answer even if you know the name but not the face.
+- Other players' cards are pixelated into big blocks until that player guesses or gives up.
+- Finished players get a ✅ (guessed) or 🏳️ (gave up) on their name tag.
 - Campfire and night sounds (fire crackle, crickets, owl), generated in the browser, with a mute button.
 - Avatar options in the lobby: 3 head shapes, 6 skin tones, 12 hairstyles and 8 hair colors.
 
